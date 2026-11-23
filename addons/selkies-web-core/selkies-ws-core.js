@@ -106,7 +106,9 @@
  */
 
 import {
-  Input
+  Input,
+  resolveServerIme,
+  serverImeFromUrl,
 } from './lib/input.js';
 import {
   createClipboardSync,
@@ -1757,6 +1759,9 @@ enable_binary_clipboard = getBoolParam('enable_binary_clipboard', enable_binary_
 clipboard_in_enabled = getBoolParam('clipboard_in_enabled', true);
 clipboard_seamless = getBoolParam('clipboard_seamless', true);
 keyboardShortcuts = getBoolParam('keyboard_shortcuts', true);
+const serverImeUrlChoice = serverImeFromUrl();
+if (serverImeUrlChoice !== null) setBoolParam('server_ime', serverImeUrlChoice);
+let serverIme = resolveServerIme(serverImeUrlChoice, undefined, getBoolParam('server_ime', false));
 clipboard_out_enabled = getBoolParam('clipboard_out_enabled', true);
 const printJobs = createPrintJobs({ automatic: getBoolParam('print_auto', true) });
 force_aligned_resolution = getBoolParam('force_aligned_resolution', force_aligned_resolution);
@@ -4939,6 +4944,7 @@ const initializeInput = () => {
   inputInstance.setFingerScroll(serverFingerScroll);
   inputInstance.motionBacklog = () => (websocket ? websocket.bufferedAmount : 0);
   inputInstance.setShortcutsEnabled(keyboardShortcuts);
+  inputInstance.setServerIme(serverIme);
 
   inputInstance.onmenuhotkey = () => {
     window.postMessage({ type: 'toggleDashboard' }, window.location.origin);
@@ -8672,6 +8678,8 @@ class WorkerWebSocket {
           }
           else if (obj.type === 'server_settings') {
               lastServerSettings = obj.settings;
+              serverIme = resolveServerIme(serverImeUrlChoice, obj.settings.server_ime, getBoolParam('server_ime', false));
+              if (window.webrtcInput) window.webrtcInput.setServerIme(serverIme);
               if (displayId !== 'primary' && obj.settings.second_screen && obj.settings.second_screen.value === false) {
                   console.error("The server reports no second display is available. This client will not function.");
                   if (statusDisplayElement) {

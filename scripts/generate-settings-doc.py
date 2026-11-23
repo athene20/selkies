@@ -69,7 +69,7 @@ SECTIONS = [
     ]),
     ("Input", "Gamepads, keyboard chords, and the input devices published to the session.", [
         "gamepad_enabled", "uinput_gamepad", "js_socket_path", "uinput_mouse_socket", "publish_input_devices",
-        "keyboard_shortcuts", "mac_cmd_as_ctrl",
+        "keyboard_shortcuts", "mac_cmd_as_ctrl", "server_ime",
     ]),
     ("Clipboard, files, printing, and apps", "What leaves and enters the session besides the stream.", [
         "enable_clipboard", "enable_binary_clipboard", "clipboard_seamless", "file_transfers",

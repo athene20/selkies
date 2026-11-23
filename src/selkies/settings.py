@@ -395,6 +395,12 @@ SETTING_DEFINITIONS: List[Dict[str, Any]] = [
         "help": "Let the client keep its own chords (Control+Shift with F, M, X, or G, and Control+Shift+click) instead of passing them to the session. Turn it off where an application in the session binds the same chords; the side menu's buttons still reach every function, and pressing Escape three times still leaves gaming mode. Clients may override per user unless the value is locked.",
     },
     {
+        "name": "server_ime",
+        "type": "bool",
+        "default": False,
+        "help": "Send keys by their physical position so an input method running in the session (fcitx5) composes the text, instead of retyping what the browser's IME composed. The session has to run such an input method. A page's ?server_ime=1 or ?server_ime=0 outranks this setting.",
+    },
+    {
         "name": "use_browser_cursors",
         "type": "bool",
         "default": True,

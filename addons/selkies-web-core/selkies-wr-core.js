@@ -83,7 +83,7 @@
 
 import { WebRTCClient } from "./lib/webrtc";
 import { WebRTCSignaling } from "./lib/signaling";
-import { Input } from "./lib/input";
+import { Input, resolveServerIme, serverImeFromUrl } from "./lib/input";
 import { streamDensity as streamDensityOf, autoScalingDpi, resolutionScalingDpi, publishedScale } from "./lib/stream-density.js";
 import { createClipboardSync, createClipboardGestures, createDeferredClipboardWriter, createIncomingClipboard, createLocalClipboardSender, createTaggedClipboardFetch, clipboardPreviewMessage, reencodeBlobAsPng, localClipboardBlocker, digestedPayload } from "./lib/clipboard-sync.js";
 import { createFileUploader } from "./lib/file-upload.js";
@@ -784,6 +784,10 @@ export default function webrtc() {
 	}
 	/** Whether the client keeps its own chords rather than passing them on. */
 	let keyboardShortcuts = true;
+	/** Whether the session's own input method composes (`Input.setServerIme`). */
+	let serverIme = false;
+	/** What this page's URL says about the server IME mode. */
+	const serverImeUrlChoice = serverImeFromUrl();
 	let printJobs = null;
 	/** Applies the chord setting to the input handler. */
 	function applyKeyboardShortcuts() {
@@ -3059,6 +3063,8 @@ export default function webrtc() {
 			clipboard_out_enabled = getBoolParam('clipboard_out_enabled', clipboard_out_enabled);
 			clipboard_seamless = getBoolParam('clipboard_seamless', clipboard_seamless);
 			keyboardShortcuts = getBoolParam('keyboard_shortcuts', keyboardShortcuts);
+			if (serverImeUrlChoice !== null) setBoolParam('server_ime', serverImeUrlChoice);
+			serverIme = resolveServerIme(serverImeUrlChoice, undefined, getBoolParam('server_ime', false));
 			printJobs = createPrintJobs({ automatic: getBoolParam('print_auto', true) });
 			crf = getIntParam('video_crf', crf);
 			antiAliasingEnabled = getBoolParam('antiAliasingEnabled', true);
@@ -3162,6 +3168,7 @@ export default function webrtc() {
 			};
 			input.motionBacklog = () => webrtc.motionBufferedAmount();
 			input.setShortcutsEnabled(keyboardShortcuts);
+			input.setServerIme(serverIme);
 			input.setDisplayLayouts(latestDisplayLayouts, displayId);
 			/**
 			 * Assigned before attach(), so the pad resync inside it and a pad
@@ -3723,6 +3730,8 @@ export default function webrtc() {
 						? wce.value : stored;
 					if (webrtc && isWebcamActive) webrtc.setWebcamCodec(webcamEncoderPreference).catch(() => {});
 				}
+				serverIme = resolveServerIme(serverImeUrlChoice, obj.settings && obj.settings.server_ime, getBoolParam('server_ime', false));
+				if (input) input.setServerIme(serverIme);
 				const ce = obj.settings && obj.settings.command_enabled;
 				serverCommandEnabled = (ce && typeof ce.value === 'boolean') ? ce.value : true;
 				if (!startPolicyApplied) {
