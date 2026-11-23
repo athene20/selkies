@@ -297,6 +297,46 @@ function _isPhysicalKey(event) {
     return event.isTrusted !== false || event.__selkiesClipReplay === true;
 }
 
+/** How long after an IME reports a key its replay of that key can still arrive. */
+const SERVER_IME_REPLAY_MS = 150;
+/** The Windows virtual key of the Hangul key. */
+const VK_HANGUL = 21;
+/** How long a Hangul key press counts as the one still being reported. */
+const SERVER_IME_HANGUL_PRESS_MS = 500;
+
+/** The character Shift picks on a US keyboard's non-letter keys, by physical code. */
+const SERVER_IME_SHIFTED = {
+    Digit1: '!', Digit2: '@', Digit3: '#', Digit4: '$', Digit5: '%', Digit6: '^', Digit7: '&',
+    Digit8: '*', Digit9: '(', Digit0: ')', Minus: '_', Equal: '+', BracketLeft: '{',
+    BracketRight: '}', Backslash: '|', Semicolon: ':', Quote: '"', Backquote: '~', Comma: '<',
+    Period: '>', Slash: '?',
+};
+
+/**
+ * What the page's URL says about the server IME mode.
+ * @param {string} [search] The query string.
+ * @returns {boolean|null} The choice, or null where the URL does not say.
+ */
+export function serverImeFromUrl(search = window.location.search) {
+    const value = new URLSearchParams(search).get('server_ime');
+    if (value === null) return null;
+    return value === '1' || value.toLowerCase() === 'true';
+}
+
+/**
+ * Whether the server IME mode is on: the page's URL, then the operator's
+ * `SELKIES_SERVER_IME`, then what this browser last chose.
+ * @param {boolean|null} urlChoice What the URL says (`serverImeFromUrl`).
+ * @param {{value: boolean, overridden?: boolean, locked?: boolean}} [setting] The server's `server_ime` setting.
+ * @param {boolean} stored This browser's stored choice.
+ * @returns {boolean}
+ */
+export function resolveServerIme(urlChoice, setting, stored) {
+    if (urlChoice !== null) return urlChoice;
+    if (setting && (setting.overridden || setting.locked)) return !!setting.value;
+    return stored;
+}
+
 /** X11 keysym values by name. */
 const KeyTable = {
     XK_VoidSymbol:                  0xffffff,
@@ -1610,6 +1650,12 @@ export class Input {
         /** The browser holds the keys for this fullscreen (`_gamingFullscreenOptions`). */
         this._fullscreenKeyboardLock = false;
         this.shortcutsEnabled = true;
+        /** Whether the session's own input method composes, so keys go out by physical position (`setServerIme`). */
+        this.serverIme = false;
+        /** The key the page's IME last reported as composing, for `_serverImeReplay`. */
+        this._serverImeReported = null;
+        /** When the Hangul key's press toggled, until its release (`_serverImeHangulDown`). */
+        this._serverImeHangulAt = null;
         this._escapePresses = 0;
         this._lastEscapeAt = 0;
         this.ongamingmode = null;
@@ -2261,12 +2307,20 @@ export class Input {
             _stopEvent(event);
             return;
         }
+        if (this.serverIme && this._serverImeReplay(event, keycode)) {
+            _stopEvent(event);
+            return;
+        }
         if (keycode in this._keyDownList) {
             if (event.repeat) {
                 _stopEvent(event);
                 return;
             }
             this._releaseLostKey(keycode);
+        }
+        if (this.serverIme && this._serverImeKeyDown(event, keycode)) {
+            _stopEvent(event);
+            return;
         }
         if (this.isComposing || event.isComposing || event.keyCode === 229) {
             const armedCtrl = this._altGrArmed;
@@ -2472,6 +2526,8 @@ export class Input {
         
         _stopEvent(event);
 
+        if (this.serverIme && this._serverImeHangulUp(event)) return;
+
         const code = KeyboardUtil.getKeyCode(event);
 
         if (code === 'CapsLock' && KeyboardUtil.getKey(event) === 'CapsLock') {
@@ -2503,6 +2559,134 @@ export class Input {
                 this._sendKeyEvent(this._keyDownList['ShiftLeft'], 'ShiftLeft', false);
             }
         }
+    }
+
+    /**
+     * Whether this keydown is the page's IME replaying a key it just reported.
+     * A key that ends the page IME's composition (a space, a period) arrives
+     * as keyCode 229 and again as itself, one physical press. A second press
+     * the IME composes is reported as 229 too, so only a key arriving as itself
+     * right behind its report is the replay.
+     * @param {KeyboardEvent} event
+     * @param {string} code The key's physical code.
+     * @returns {boolean} Whether the event repeats a press already sent.
+     */
+    _serverImeReplay(event, code) {
+        if (event.keyCode === 229) {
+            this._serverImeReported = { code, at: event.timeStamp };
+            return false;
+        }
+        const reported = this._serverImeReported;
+        this._serverImeReported = null;
+        return !!reported && reported.code === code && !event.repeat &&
+            event.timeStamp - reported.at < SERVER_IME_REPLAY_MS;
+    }
+
+    /**
+     * Sends a physical key for the session's input method to compose, whatever
+     * the page's IME made of it: the page reports a composing key as keyCode
+     * 229 and names no character, so the key is read from its position on a US
+     * keyboard, the layout the session's input method maps its jamo from.
+     *
+     * A shifted character goes out as its own keysym, since the server lifts a
+     * held Shift around a plain glyph. The input method's toggle is the Hangul
+     * key, or Shift+Space where the operating system keeps that key for itself
+     * (`_toggleServerIme`). A shortcut chord, AltGr, a constructed event, and a soft
+     * keyboard's event that names no position keep the paths they have.
+     * @param {KeyboardEvent} event
+     * @param {string} code The key's physical code.
+     * @returns {boolean} Whether the key was handled here.
+     */
+    _serverImeKeyDown(event, code) {
+        if (!_isPhysicalKey(event) || !event.code) return false;
+        if (this._isServerImeHangulKey(event)) {
+            this._serverImeHangulDown(event);
+            return true;
+        }
+        if (event.ctrlKey || event.altKey || event.metaKey) return false;
+        if (typeof event.getModifierState === 'function' && event.getModifierState('AltGraph')) return false;
+        if (code === 'Space' && event.shiftKey) {
+            if (!event.repeat) this._toggleServerIme();
+            return true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight') {
+            this._sendKeyEvent(code === 'ShiftLeft' ? KeyTable.XK_Shift_L : KeyTable.XK_Shift_R, code, true);
+            return true;
+        }
+        const keysym = this._serverImeKeysym(event);
+        if (keysym === null) return false;
+        this._sendKeyEvent(keysym, code, true);
+        return true;
+    }
+
+    /**
+     * Whether the event is the Hangul key. A Korean keyboard's Hangul key sits
+     * on the right Alt position, and while the page's IME is on Windows reports
+     * it there as a composing key that names nothing, so a composing right Alt
+     * is the Hangul key; a right Alt reported as Alt stays Alt.
+     * @param {KeyboardEvent} event
+     * @returns {boolean}
+     */
+    _isServerImeHangulKey(event) {
+        return event.key === 'HangulMode' || event.code === 'Lang1' || event.keyCode === VK_HANGUL ||
+            (event.code === 'AltRight' && event.keyCode === 229);
+    }
+
+    /**
+     * Toggles on the Hangul key's press, once however many times the press is reported.
+     * @param {KeyboardEvent} event
+     */
+    _serverImeHangulDown(event) {
+        const at = this._serverImeHangulAt;
+        const reported = typeof at === 'number' && event.timeStamp - at < SERVER_IME_HANGUL_PRESS_MS;
+        if (!event.repeat && !reported) this._sendMomentaryKey(KeyTable.XK_Hangul);
+        this._serverImeHangulAt = event.timeStamp;
+    }
+
+    /**
+     * Ends the Hangul key's press, toggling here where the IME kept the press to itself.
+     * Windows reports a release the IME processed twice, as keyCode 229 and then as the
+     * key itself, so the 229 report is swallowed and only the named release ends the press.
+     * @param {KeyboardEvent} event
+     * @returns {boolean} Whether the event was the Hangul key's release.
+     */
+    _serverImeHangulUp(event) {
+        if (!_isPhysicalKey(event) || !this._isServerImeHangulKey(event)) return false;
+        if (event.keyCode === 229 && typeof this._serverImeHangulAt === 'number') return true;
+        if (typeof this._serverImeHangulAt !== 'number') this._sendMomentaryKey(KeyTable.XK_Hangul);
+        this._serverImeHangulAt = null;
+        return true;
+    }
+
+    /**
+     * Taps the Hangul key with Shift let go first. Shift stays up on the server
+     * for the rest of the physical hold: pressed again behind the tap, the input
+     * method does not take the tap as its trigger, and a letter typed under the
+     * hold still arrives shifted because it goes out as its own keysym.
+     */
+    _toggleServerIme() {
+        for (const code of ['ShiftLeft', 'ShiftRight']) {
+            if (code in this._keyDownList) this._sendKeyEvent(this._keyDownList[code], code, false);
+        }
+        this._sendMomentaryKey(KeyTable.XK_Hangul);
+    }
+
+    /**
+     * The keysym of a key at its US position under the event's Shift and CapsLock.
+     * @param {KeyboardEvent} event
+     * @returns {number|null} The keysym, or null for a key this mode does not name.
+     */
+    _serverImeKeysym(event) {
+        const { code, shiftKey } = event;
+        if (/^Key[A-Z]$/.test(code)) {
+            const capsLock = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
+            const letter = code.charAt(3);
+            return Keysyms.lookup((shiftKey !== capsLock ? letter : letter.toLowerCase()).charCodeAt(0));
+        }
+        if (shiftKey && code in SERVER_IME_SHIFTED) {
+            return Keysyms.lookup(SERVER_IME_SHIFTED[code].charCodeAt(0));
+        }
+        return KeyboardUtil.getKeysymFromCode(code);
     }
 
     /**
@@ -2570,6 +2754,7 @@ export class Input {
      */
     _compositionStart(event) {
         if (!this._guac_markEvent(event)) return;
+        if (this.serverIme) return;
         this.isComposing = true;
         this.compositionString = "";
         this._lastTextInputCommit = null;
@@ -2606,6 +2791,7 @@ export class Input {
     /** Composition update: streams the preedit diff. */
     _compositionUpdate(event) {
         if (!this._guac_markEvent(event)) return;
+        if (this.serverIme) return;
         if (!this.isComposing) return;
         this._updateCompositionText(event.data);
     }
@@ -2619,6 +2805,10 @@ export class Input {
      */
     _compositionEnd(event) {
         if (!this._guac_markEvent(event)) return;
+        if (this.serverIme) {
+            this._clearCompositionHostSoon();
+            return;
+        }
         if (!this.isComposing) return;
         if (this._pendingChord !== null) {
             setTimeout(() => this._flushPendingChord(), 0);
@@ -2730,6 +2920,10 @@ export class Input {
      * the preedit as it stands, and is left there rather than typed twice.
      */
     _handleTextInput(event) {
+        if (this.serverIme) {
+            this._clearCompositionHostSoon();
+            return;
+        }
         if (!event.data) return;
         if (this._chordEchoPending()) return;
         if (this.isComposing && this.compositionString === event.data) {
@@ -4215,6 +4409,17 @@ export class Input {
     /** Whether the client keeps its own chords rather than passing them on. */
     setShortcutsEnabled(enabled) {
         this.shortcutsEnabled = !!enabled;
+    }
+
+    /**
+     * Applies the server IME mode: the session's input method composes from
+     * physical keys, and what the page's IME composes is dropped.
+     * @param {boolean} enabled
+     */
+    setServerIme(enabled) {
+        this.serverIme = !!enabled;
+        this.isComposing = false;
+        this.compositionString = "";
     }
 
     setMacCmdAsCtrl(enabled) {
