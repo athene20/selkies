@@ -86,7 +86,7 @@
 
 import { WebRTCClient } from "./lib/webrtc.ts";
 import { WebRTCSignaling } from "./lib/signaling.ts";
-import { Input, slotList, slotPlayerIndex } from "./lib/input.ts";
+import { Input, resolveServerIme, serverImeFromUrl, slotList, slotPlayerIndex } from "./lib/input.ts";
 import { publishViewerGrants } from "./lib/viewer-grants.ts";
 import { streamDensity as streamDensityOf, autoScalingDpi, resolutionScalingDpi, publishedScale, capStreamSize, STREAM_SIDE_CAP } from "./lib/stream-density.ts";
 import { createClipboardSync, createClipboardGestures, createDeferredClipboardWriter, createIncomingClipboard, createLocalClipboardSender, createTaggedClipboardFetch, clipboardPreviewMessage, reencodeBlobAsPng, localClipboardBlocker, digestedPayload } from "./lib/clipboard-sync.ts";
@@ -645,6 +645,8 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 	let latestDisplayLayouts: DisplayLayouts | null = null;
 	/** Whether the server runs on Wayland, as the last display-config update named it. */
 	let serverWayland = false;
+	/** What this page's URL says about the server IME mode (`resolveServerIme`). */
+	const serverImeUrlChoice = serverImeFromUrl();
 	/** Whether the session takes a touchpad's scroll as a finger's (the display config's `finger_scroll`). */
 	let serverFingerScroll = false;
 	/** Stream pixels per CSS pixel this page requests and draws at (lib/stream-density.ts). */
@@ -3263,6 +3265,7 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 			input = new Input(overlayInput, send, isSharedMode, playerInputTargetIndex, useCssScaling);
 			input.displayId = displayId;
 			input.setFingerScroll(serverFingerScroll);
+			input.setServerIme(resolveServerIme(serverImeUrlChoice, serverWayland));
 			input.sendMotion = (data: string): void => {
 				if (isSharedMode && isStrictViewer && !collabInputGranted) return;
 				webrtc!.sendMotionMessage(data);
@@ -3583,6 +3586,7 @@ export default function webrtc(): {initialize: () => void, cleanup: () => void} 
 				serverWayland = !!(config && config.wayland);
 				serverFingerScroll = !!(config && config.finger_scroll);
 				if (input && input.setFingerScroll) input.setFingerScroll(serverFingerScroll);
+				if (input) input.setServerIme(resolveServerIme(serverImeUrlChoice, serverWayland));
 				if (input && input.setDisplayLayouts) {
 					input.setDisplayLayouts(latestDisplayLayouts, displayId);
 				}

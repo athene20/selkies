@@ -35,6 +35,7 @@ pub static SUITES: &[Suite] = &[
         name: Some("unit/test_i18n_keys"),
     },
     suite("tools/client_typing_audit.ts", "unit", 120),
+    suite("tools/server_ime_audit.ts", "unit", 120),
     Suite {
         path: "tools/keyboard_chord_audit.ts",
         tier: "unit",

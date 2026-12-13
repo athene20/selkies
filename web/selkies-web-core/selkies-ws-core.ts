@@ -112,6 +112,8 @@
 
 import {
   Input,
+  resolveServerIme,
+  serverImeFromUrl,
   slotList,
   slotPlayerIndex
 } from './lib/input.ts';
@@ -757,6 +759,8 @@ const isVideoEncoder = (mode: string): boolean => mode !== 'jpeg';
 let useCssScaling = false;
 /** Whether the server runs on Wayland, as the last display-config update named it. */
 let serverWayland = false;
+/** What this page's URL says about the server IME mode (`resolveServerIme`). */
+const serverImeUrlChoice = serverImeFromUrl();
 /** Whether the session takes a touchpad's scroll as a finger's (the display config's `finger_scroll`). */
 let serverFingerScroll = false;
 /** Stream pixels per CSS pixel this page requests and draws at (lib/stream-density.ts). */
@@ -5015,6 +5019,7 @@ const initializeInput = (): void => {
   inputInstance = new Input(overlayInput, sendInputFunction, isSharedMode, playerInputTargetIndex, useCssScaling, initialSlot);
   inputInstance.displayId = displayId;
   inputInstance.setFingerScroll(serverFingerScroll);
+  inputInstance.setServerIme(resolveServerIme(serverImeUrlChoice, serverWayland));
   inputInstance.motionBacklog = (): number => (websocket ? websocket.bufferedAmount : 0);
   inputInstance.setShortcutsEnabled(keyboardShortcuts);
 
@@ -9210,6 +9215,9 @@ class WorkerWebSocket {
                 serverFingerScroll = !!payload.finger_scroll;
                 if (window.webrtcInput && window.webrtcInput.setFingerScroll) {
                     window.webrtcInput.setFingerScroll(serverFingerScroll);
+                }
+                if (window.webrtcInput) {
+                    window.webrtcInput.setServerIme(resolveServerIme(serverImeUrlChoice, serverWayland));
                 }
                 if (window.webrtcInput && window.webrtcInput.setDisplayLayouts) {
                     window.webrtcInput.setDisplayLayouts(latestDisplayLayouts, displayId);
