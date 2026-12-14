@@ -17,10 +17,13 @@
  * @module
  */
 import * as React from "react";
-import { Crosshair, Gamepad2, Gauge, Keyboard, Maximize, Touchpad } from "lucide-react";
+import { Camera, Crosshair, Gamepad2, Gauge, Keyboard, Maximize, Touchpad } from "lucide-react";
+import { toast } from "sonner";
 import { STREAMS, type StreamSpec } from "@/panels/catalog";
 import { useDashboard } from "@/state/dashboard";
-import { getPrefixedKey, onCoreMessage } from "@/utils";
+import { displayId, getPrefixedKey, onCoreMessage } from "@/utils";
+import { downloadScreenshot } from "@/lib/screenshot";
+import { errorMessage } from "../../../selkies-web-core/lib/narrow.ts";
 import { t } from "@/i18n";
 
 /**
@@ -61,6 +64,8 @@ export interface Actions {
   gamingMode: Action | null;
   /** The stats over the stream, on the primary's page. */
   stats: Action | null;
+  /** Saves the display this page shows as a PNG download, beside the stream switches. */
+  screenshot: Action | null;
   /** The citation link at the layout's foot, which goes with the shortcuts. */
   cite: boolean;
 }
@@ -99,8 +104,25 @@ export function useActions(): Actions {
       className: "stats-button", label: t("topMenu.systemMonitoring"), title: t("topMenu.systemMonitoring"),
       icon: Gauge, active: d.statsOpen, run: () => d.setStatsOpen(!d.statsOpen),
     } : null,
+    screenshot: r.coreButtons ? {
+      className: "screenshot-button", label: t("topMenu.screenshot"), title: t("topMenu.screenshot"),
+      icon: Camera, run: () => { void takeScreenshot(d.uiTitle); },
+    } : null,
     cite: r.shortcuts,
   };
+}
+
+/**
+ * Downloads the screenshot of this page's display (`lib/screenshot.ts`) and
+ * reports a refusal as a toast.
+ * @param title The session's UI title, for the file name.
+ */
+async function takeScreenshot(title: string): Promise<void> {
+  try {
+    await downloadScreenshot(title, displayId);
+  } catch (err) {
+    toast.error(t("notifications.screenshotFailed", { detail: errorMessage(err) }));
+  }
 }
 
 /** How a layout's chrome answers the events every layout meets (`useChromeEvents`). */

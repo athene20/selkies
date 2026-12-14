@@ -8,8 +8,8 @@
  * The buttons a bar layout offers, described as data. A button is a
  * `ToolSpec`: its name, mark, state, class, and what a press does, which a
  * layout draws wherever it places it. `useMainTools` lists the bar's main
- * group (the settings button, a button for each panel that floats, the stats,
- * fullscreen, and the edge layout's figures strip), `useGamingTool` gaming
+ * group (the settings button, a button for each panel that floats, the
+ * screenshot, the stats, fullscreen, and the edge layout's figures strip), `useGamingTool` gaming
  * mode, `useLayoutTool` and `useTranslucencyTool` the layout toggle and the
  * translucency knob for a layout that places them as buttons, and
  * `useTouchTools` a touch client's buttons and the soft keys'
@@ -69,6 +69,7 @@ export function useMainTools(bar: BarState): ToolSpec[] {
     ...shownFloats(ctx).map(({ id, title, icon: Icon }): ToolSpec => (
       { key: id, label: t(title), active: !!bar.floating[id], icon: Icon && <Icon className="size-4" />, run: () => bar.toggleFloating(id) })),
   ];
+  if (actions.screenshot) specs.push(actionSpec(actions.screenshot));
   if (actions.stats) specs.push(actionSpec(actions.stats));
   if (actions.fullscreen) specs.push(actionSpec(actions.fullscreen));
   if (d.layout.id === "edge") {

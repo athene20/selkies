@@ -12,7 +12,7 @@
  * client's keyboard button and trackpad switches), and under them the
  * appearance controls (the layout toggle, the translucency knob, the theme
  * pill) in the row the toolbar's menu ends with; a row of tiles under the
- * header toggles the streams; a
+ * header toggles the streams and ends with the screenshot; a
  * touch client gets the soft keys under the tiles; every panel is a section
  * below, each folding on its own, but one that is only a dialog (the apps),
  * whose row opens it, and the footer carries the citation. The sections hold the
@@ -46,10 +46,10 @@ import "./sidebar.css";
 /** Height of the handle in pixels, which its drag keeps inside the window. */
 const HANDLE_HEIGHT = 60;
 
-/** One tile of the stream row: a stream's toggle. */
-function Tile({ active, label, onClick, children }: { active: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
+/** One tile of the stream row: a stream's toggle, or with no `active` a plain action such as the screenshot. */
+function Tile({ active, label, className, onClick, children }: { active?: boolean; label: string; className?: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" className="action-button" aria-pressed={active} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" className={className ? `action-button ${className}` : "action-button"} aria-pressed={active} aria-label={label} title={label} onClick={onClick}>
       {children}
     </button>
   );
@@ -204,13 +204,18 @@ export default function SidebarLayout() {
           </div>
         </header>
 
-        {actions.streams.length > 0 && (
+        {(actions.streams.length > 0 || actions.screenshot) && (
           <div className="sidebar-action-buttons">
             {actions.streams.map((stream) => (
               <Tile key={stream.id} active={stream.on(d)} label={t(stream.on(d) ? stream.disable : stream.enable)} onClick={() => stream.toggle(d)}>
                 <stream.icon />
               </Tile>
             ))}
+            {actions.screenshot && (
+              <Tile label={actions.screenshot.label} className={actions.screenshot.className} onClick={actions.screenshot.run}>
+                <actions.screenshot.icon />
+              </Tile>
+            )}
           </div>
         )}
 
